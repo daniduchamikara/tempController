@@ -1,0 +1,157 @@
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+#include "max6675.h"
+
+#define SCREEN_WIDTH 128
+#define SCREEN_HEIGHT 64
+
+Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
+
+// MAX6675 pins
+int thermoSO = 12;
+int thermoCS = 10;
+int thermoSCK = 13;
+MAX6675 thermocouple(thermoSCK, thermoCS, thermoSO);
+
+// Relay pins
+const int heatRelayPin = 7;  // Heat control relay
+const int motorRelayPin = 8; // Motor relay
+
+// Relay states
+bool heatOn = false;
+bool motorOn = false;
+
+void setup() {
+  Serial.begin(9600);
+
+  pinMode(heatRelayPin, OUTPUT);
+  pinMode(motorRelayPin, OUTPUT);
+
+  // Turn ON heater immediately on startup
+  heatOn = true;
+  digitalWrite(heatRelayPin, HIGH);  // Heater ON at startup
+
+  motorOn = false;
+  digitalWrite(motorRelayPin, LOW);  // Motor OFF initially
+
+  if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
+    Serial.println(F("SSD1306 allocation failed"));
+    while (1);
+  }
+
+  // Show startup screen with progress bar for 5 seconds
+  showStartupScreenWithProgressBar(5000);
+}
+
+void showStartupScreenWithProgressBar(unsigned long durationMs) {
+  display.clearDisplay();
+  display.setTextSize(2); // smaller font for 0.96" OLED
+  display.setTextColor(SSD1306_WHITE);
+
+  // Print "EURO"
+  display.setCursor(10, 10);
+  display.print(F("EURO"));
+  display.setCursor(11, 10);
+  display.print(F("EURO"));
+
+  // Print "Lanka"
+  display.setCursor(10, 35);
+  display.print(F("Lanka"));
+  display.setCursor(11, 35);
+  display.print(F("Lanka"));
+
+  // Progress bar parameters
+  int barX = 10;
+  int barY = 60;
+  int barWidth = SCREEN_WIDTH - 20;
+  int barHeight = 4;
+
+  unsigned long startTime = millis();
+
+  while (millis() - startTime < durationMs) {
+    unsigned long elapsed = millis() - startTime;
+    float progress = (float)elapsed / durationMs;
+
+    display.drawRect(barX, barY, barWidth, barHeight, SSD1306_WHITE);
+    display.fillRect(barX, barY, (int)(barWidth * progress), barHeight, SSD1306_WHITE);
+
+    display.display();
+  }
+}
+
+void loop() {
+  float tempC = thermocouple.readCelsius();
+
+  Serial.print("Temperature: ");
+  Serial.print(tempC);
+  Serial.println(" °C");
+
+  // Heat relay hysteresis control
+  if (tempC <= 155 && !heatOn) {
+    heatOn = true;
+    digitalWrite(heatRelayPin, HIGH);  // Turn ON heat relay
+  } else if (tempC >= 160 && heatOn) {
+    heatOn = false;
+    digitalWrite(heatRelayPin, LOW);   // Turn OFF heat relay
+  }
+
+  // Motor relay control
+  if (tempC >= 150 && !motorOn) {
+    motorOn = true;
+    digitalWrite(motorRelayPin, HIGH); // Turn ON motor relay
+  } else if (tempC < 150 && motorOn) {
+    motorOn = false;
+    digitalWrite(motorRelayPin, LOW);  // Turn OFF motor relay
+  }
+
+  // Display update
+  display.clearDisplay();
+
+  // Display temperature (big font)
+  display.setTextSize(3);
+  display.setCursor(20, 10);
+  display.print(tempC, 1);
+  display.print("C");
+
+  // Horizontal line below temperature
+  int lineY = 10 + (3 * 8) + 4;
+  display.drawLine(10, lineY, SCREEN_WIDTH - 10, lineY, SSD1306_WHITE);
+
+  // Vertical line splitting bottom half
+  display.drawLine(SCREEN_WIDTH / 2, lineY, SCREEN_WIDTH / 2, SCREEN_HEIGHT, SSD1306_WHITE);
+
+  // Labels bottom half
+  display.setTextSize(1);
+
+  // HEAT label + circle (filled if heatOn)
+  int leftX = 10;
+  int labelY = lineY + 10;
+  display.setCursor(leftX, labelY);
+  display.print("HEAT");
+
+  int circleX = leftX + 40;
+  int circleY = labelY + 4;
+  if (heatOn) {
+    display.fillCircle(circleX, circleY, 4, SSD1306_WHITE);
+  } else {
+    display.drawCircle(circleX, circleY, 4, SSD1306_WHITE);
+  }
+
+  // MOTOR label + circle (filled if motorOn)
+  int rightX = SCREEN_WIDTH / 2 + 10;
+  display.setCursor(rightX, labelY);
+  display.print("MOTOR");
+
+  int circleX2 = rightX + 45;
+  int circleY2 = labelY + 4;
+  if (motorOn) {
+    display.fillCircle(circleX2, circleY2, 4, SSD1306_WHITE);
+  } else {
+    display.drawCircle(circleX2, circleY2, 4, SSD1306_WHITE);
+  }
+
+  display.display();
+
+  delay(1000);
+}
